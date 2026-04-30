@@ -1,0 +1,28 @@
+{
+  "name": "GPS 速度计",
+  "short_name": "速度计",
+  "description": "实时 GPS 速度计，显示当前时速与方向",
+  "start_url": "/speedometer.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0a0f",
+  "theme_color": "#0a0a0f",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["navigation", "utilities"],
+  "lang": "zh-CN",
+  "scope": "/",
+  "prefer_related_applications": false
+}

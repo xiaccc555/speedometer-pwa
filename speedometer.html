@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0a0a0f" />
+  <meta name="description" content="实时 GPS 速度计，显示当前时速与方向" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <title>GPS 速度计</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@300;400;600;700&family=Share+Tech+Mono&display=swap');
+
+    :root {
+      --bg: oklch(8% 0.01 240);
+      --bg2: oklch(12% 0.015 240);
+      --panel: oklch(14% 0.02 240);
+      --border: oklch(25% 0.03 240);
+      --accent: oklch(72% 0.18 160);
+      --accent2: oklch(65% 0.20 195);
+      --warn: oklch(78% 0.18 55);
+      --danger: oklch(68% 0.22 25);
+      --text: oklch(92% 0.01 240);
+      --muted: oklch(55% 0.02 240);
+      --glow: oklch(72% 0.18 160 / 0.4);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      width: 100%; height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Rajdhani', 'PingFang SC', sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      min-height: 100dvh;
+      padding: env(safe-area-inset-top, 12px) 16px env(safe-area-inset-bottom, 16px);
+      gap: 0;
+    }
+
+    /* ─── Header ─── */
+    .header {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 4px 6px;
+    }
+
+    .header-title {
+      font-size: 13px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: background 0.4s, box-shadow 0.4s;
+    }
+    .status-dot.active {
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--glow);
+      animation: pulse-dot 2s ease-in-out infinite;
+    }
+    .status-dot.error { background: var(--danger); }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    /* ─── Main Speed Display ─── */
+    .speed-section {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-top: 8px;
+    }
+
+    .speed-ring-wrapper {
+      position: relative;
+      width: min(72vw, 300px);
+      height: min(72vw, 300px);
+    }
+
+    .speed-ring-svg {
+      width: 100%; height: 100%;
+      transform: rotate(-220deg);
+    }
+
+    .ring-bg {
+      fill: none;
+      stroke: var(--border);
+      stroke-width: 10;
+      stroke-linecap: round;
+    }
+
+    .ring-fill {
+      fill: none;
+      stroke: url(#speedGrad);
+      stroke-width: 10;
+      stroke-linecap: round;
+      stroke-dasharray: 440;
+      stroke-dashoffset: 440;
+      transition: stroke-dashoffset 0.6s cubic-bezier(0.25, 0.46, 0.45, 0.94),
+                  stroke 0.4s;
+      filter: drop-shadow(0 0 8px var(--glow));
+    }
+
+    .ring-ticks {
+      fill: none;
+      stroke: var(--border);
+      stroke-width: 2;
+    }
+
+    .speed-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+    }
+
+    .speed-value {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: clamp(56px, 18vw, 80px);
+      font-weight: 400;
+      line-height: 1;
+      color: var(--text);
+      letter-spacing: -0.02em;
+      transition: color 0.4s;
+      text-shadow: 0 0 30px var(--glow);
+    }
+
+    .speed-value.warn { color: var(--warn); text-shadow: 0 0 30px oklch(78% 0.18 55 / 0.5); }
+    .speed-value.danger { color: var(--danger); text-shadow: 0 0 30px oklch(68% 0.22 25 / 0.5); }
+
+    .speed-unit {
+      font-size: 13px;
+      letter-spacing: 0.25em;
+      color: var(--muted);
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+
+    .speed-max-label {
+      position: absolute;
+      bottom: 18%;
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 0.15em;
+    }
+
+    /* ─── Info Cards ─── */
+    .cards {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent), transparent);
+      opacity: 0;
+      transition: opacity 0.4s;
+    }
+
+    .card.active::before { opacity: 1; }
+
+    .card-label {
+      font-size: 10px;
+      letter-spacing: 0.3em;
+      color: var(--muted);
+      text-transform: uppercase;
+      font-weight: 600;
+    }
+
+    .card-value {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 28px;
+      color: var(--text);
+      line-height: 1.1;
+      transition: color 0.3s;
+    }
+
+    .card-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* ─── Compass ─── */
+    .compass-card {
+      grid-column: 1 / -1;
+      flex-direction: row;
+      align-items: center;
+      gap: 16px;
+      padding: 16px 20px;
+    }
+
+    .compass-wrap {
+      position: relative;
+      width: 60px; height: 60px;
+      flex-shrink: 0;
+    }
+
+    .compass-disc {
+      width: 60px; height: 60px;
+      border-radius: 50%;
+      background: var(--bg2);
+      border: 2px solid var(--border);
+      position: relative;
+      transition: transform 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+    }
+
+    .compass-needle {
+      position: absolute;
+      top: 50%; left: 50%;
+      width: 3px; height: 22px;
+      margin-left: -1.5px;
+      margin-top: -22px;
+      background: linear-gradient(to top, var(--muted) 50%, var(--danger) 50%);
+      border-radius: 2px;
+      transform-origin: bottom center;
+    }
+
+    .compass-center-dot {
+      position: absolute;
+      top: 50%; left: 50%;
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--text);
+      transform: translate(-50%, -50%);
+    }
+
+    .compass-labels {
+      position: absolute;
+      inset: 0;
+    }
+
+    .compass-label {
+      position: absolute;
+      font-size: 8px;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0;
+    }
+
+    .compass-label.n { top: 3px; left: 50%; transform: translateX(-50%); color: var(--danger); }
+    .compass-label.s { bottom: 3px; left: 50%; transform: translateX(-50%); }
+    .compass-label.e { right: 3px; top: 50%; transform: translateY(-50%); }
+    .compass-label.w { left: 3px; top: 50%; transform: translateY(-50%); }
+
+    .compass-info {
+      flex: 1;
+    }
+
+    .compass-info .card-value {
+      font-size: 22px;
+    }
+
+    .bearing-bar {
+      width: 100%;
+      height: 4px;
+      background: var(--border);
+      border-radius: 2px;
+      margin-top: 8px;
+      overflow: hidden;
+    }
+
+    .bearing-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent2), var(--accent));
+      border-radius: 2px;
+      transition: width 0.3s;
+    }
+
+    /* ─── Stats Row ─── */
+    .stats-row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .stat-item {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      text-align: center;
+    }
+
+    .stat-value {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 18px;
+      color: var(--text);
+    }
+
+    .stat-label {
+      font-size: 9px;
+      color: var(--muted);
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      margin-top: 2px;
+    }
+
+    /* ─── Permission Banner ─── */
+    .permission-banner {
+      position: fixed;
+      inset: 0;
+      background: oklch(8% 0.01 240 / 0.96);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: 32px;
+      z-index: 100;
+      text-align: center;
+    }
+
+    .permission-banner.hidden { display: none; }
+
+    .permission-icon {
+      font-size: 56px;
+      line-height: 1;
+    }
+
+    .permission-title {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+    }
+
+    .permission-desc {
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    .permission-btn {
+      background: var(--accent);
+      color: oklch(8% 0.01 240);
+      border: none;
+      border-radius: 14px;
+      padding: 14px 36px;
+      font-family: 'Rajdhani', sans-serif;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      cursor: pointer;
+      box-shadow: 0 0 30px var(--glow);
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+
+    .permission-btn:active {
+      transform: scale(0.96);
+      box-shadow: 0 0 15px var(--glow);
+    }
+
+    .permission-error {
+      font-size: 13px;
+      color: var(--danger);
+      display: none;
+    }
+
+    /* ─── Speed History Sparkline ─── */
+    .sparkline-wrap {
+      width: 100%;
+      height: 40px;
+      margin-top: 10px;
+      position: relative;
+    }
+
+    .sparkline-svg {
+      width: 100%; height: 100%;
+    }
+
+    .sparkline-path {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 1.5;
+      opacity: 0.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .sparkline-fill {
+      fill: url(#sparkGrad);
+      opacity: 0.15;
+    }
+
+    /* ─── Accuracy Badge ─── */
+    .accuracy-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10px;
+      color: var(--muted);
+      padding: 3px 8px;
+      background: var(--bg2);
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      margin-top: 4px;
+    }
+
+    .accuracy-dot {
+      width: 5px; height: 5px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .accuracy-dot.good { background: var(--accent); }
+    .accuracy-dot.fair { background: var(--warn); }
+    .accuracy-dot.poor { background: var(--danger); }
+
+    /* ─── Bottom padding ─── */
+    .bottom-space { flex: 1; min-height: 8px; }
+
+    /* ─── Animations ─── */
+    @keyframes number-flash {
+      0% { opacity: 0.4; transform: scale(0.95); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    .flash { animation: number-flash 0.25s ease-out; }
+  </style>
+</head>
+<body>
+
+<!-- Permission overlay -->
+<div class="permission-banner" id="permBanner">
+  <div class="permission-icon">📍</div>
+  <div class="permission-title">需要位置权限</div>
+  <div class="permission-desc">
+    此应用需要访问您的 GPS 位置<br/>以实时计算速度和方向
+  </div>
+  <button class="permission-btn" id="startBtn">开始定位</button>
+  <div class="permission-error" id="permError"></div>
+</div>
+
+<!-- Main UI -->
+<div class="header">
+  <span class="header-title">速度计</span>
+  <div class="status-dot" id="statusDot"></div>
+</div>
+
+<!-- Speed Ring -->
+<div class="speed-section">
+  <div class="speed-ring-wrapper">
+    <svg class="speed-ring-svg" viewBox="0 0 160 160" id="ringsvg">
+      <defs>
+        <linearGradient id="speedGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="oklch(72% 0.18 160)" />
+          <stop offset="100%" stop-color="oklch(65% 0.20 195)" />
+        </linearGradient>
+      </defs>
+      <!-- Background arc (220deg span) -->
+      <circle class="ring-bg" cx="80" cy="80" r="70"
+        stroke-dasharray="440"
+        stroke-dashoffset="0"
+        style="stroke-dasharray: calc(220 / 360 * 440); stroke-dashoffset: calc(-70 / 360 * 440);"
+      />
+      <!-- Tick marks -->
+      <g id="tickMarks"></g>
+      <!-- Speed fill arc -->
+      <circle class="ring-fill" cx="80" cy="80" r="70" id="ringFill"
+        style="stroke-dasharray: calc(220 / 360 * 439.82); stroke-dashoffset: calc(220 / 360 * 439.82);"
+      />
+    </svg>
+    <div class="speed-center">
+      <div class="speed-value" id="speedVal">0</div>
+      <div class="speed-unit">km/h</div>
+    </div>
+    <div class="speed-max-label" id="maxLabel">最高 0</div>
+  </div>
+</div>
+
+<!-- Cards -->
+<div class="cards">
+  <!-- Compass -->
+  <div class="card compass-card active" id="compassCard">
+    <div class="compass-wrap">
+      <div class="compass-disc" id="compassDisc">
+        <div class="compass-labels">
+          <span class="compass-label n">N</span>
+          <span class="compass-label s">S</span>
+          <span class="compass-label e">E</span>
+          <span class="compass-label w">W</span>
+        </div>
+        <div class="compass-needle"></div>
+        <div class="compass-center-dot"></div>
+      </div>
+    </div>
+    <div class="compass-info">
+      <div class="card-label">方向</div>
+      <div class="card-value" id="headingVal">-- °</div>
+      <div class="card-sub" id="headingDir">等待数据</div>
+      <div class="bearing-bar"><div class="bearing-bar-fill" id="bearingFill" style="width:0%"></div></div>
+    </div>
+  </div>
+
+  <!-- Accuracy -->
+  <div class="card" id="accuracyCard">
+    <div class="card-label">精度</div>
+    <div class="card-value" id="accuracyVal">--</div>
+    <div class="card-sub">米</div>
+    <span class="accuracy-badge">
+      <span class="accuracy-dot" id="accuracyDot"></span>
+      <span id="accuracyText">等待</span>
+    </span>
+  </div>
+
+  <!-- Altitude -->
+  <div class="card">
+    <div class="card-label">海拔</div>
+    <div class="card-value" id="altVal">--</div>
+    <div class="card-sub">米</div>
+  </div>
+</div>
+
+<!-- Stats Row -->
+<div class="stats-row">
+  <div class="stat-item">
+    <div class="stat-value" id="maxSpeed">0</div>
+    <div class="stat-label">最高速</div>
+  </div>
+  <div class="stat-item">
+    <div class="stat-value" id="avgSpeed">0</div>
+    <div class="stat-label">平均速</div>
+  </div>
+  <div class="stat-item">
+    <div class="stat-value" id="distVal">0</div>
+    <div class="stat-label">距离 m</div>
+  </div>
+</div>
+
+<!-- Sparkline -->
+<div class="sparkline-wrap">
+  <svg class="sparkline-svg" id="sparkSvg" viewBox="0 0 300 40" preserveAspectRatio="none">
+    <defs>
+      <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="oklch(72% 0.18 160)" />
+        <stop offset="100%" stop-color="oklch(72% 0.18 160 / 0)" />
+      </linearGradient>
+    </defs>
+    <path class="sparkline-fill" id="sparkFill" d="M0,40 L300,40 Z" />
+    <path class="sparkline-path" id="sparkLine" d="" />
+  </svg>
+</div>
+
+<div class="bottom-space"></div>
+
+<script>
+// ─── Config ───────────────────────────────────────
+const MAX_SPEED_KMH = 200;
+const RING_CIRCUMFERENCE = (220 / 360) * 2 * Math.PI * 70; // ~267.6
+const SPEED_HISTORY_LEN = 60;
+
+// ─── State ────────────────────────────────────────
+let watchId = null;
+let maxSpeed = 0;
+let totalSpeed = 0;
+let speedCount = 0;
+let lastLat = null, lastLng = null;
+let totalDist = 0;
+let speedHistory = [];
+let currentHeading = null;
+let deviceOrientationHeading = null;
+let gpsHeading = null;
+let compassPermGranted = false;
+
+// ─── DOM refs ─────────────────────────────────────
+const permBanner   = document.getElementById('permBanner');
+const startBtn     = document.getElementById('startBtn');
+const permError    = document.getElementById('permError');
+const statusDot    = document.getElementById('statusDot');
+const speedValEl   = document.getElementById('speedVal');
+const ringFill     = document.getElementById('ringFill');
+const maxLabelEl   = document.getElementById('maxLabel');
+const headingValEl = document.getElementById('headingVal');
+const headingDirEl = document.getElementById('headingDir');
+const bearingFill  = document.getElementById('bearingFill');
+const compassDisc  = document.getElementById('compassDisc');
+const accuracyValEl= document.getElementById('accuracyVal');
+const accuracyDot  = document.getElementById('accuracyDot');
+const accuracyText = document.getElementById('accuracyText');
+const altValEl     = document.getElementById('altVal');
+const maxSpeedEl   = document.getElementById('maxSpeed');
+const avgSpeedEl   = document.getElementById('avgSpeed');
+const distValEl    = document.getElementById('distVal');
+const sparkLine    = document.getElementById('sparkLine');
+const sparkFill    = document.getElementById('sparkFill');
+
+// ─── Ring setup ───────────────────────────────────
+function initRingTicks() {
+  const tickGroup = document.getElementById('tickMarks');
+  const cx = 80, cy = 80, r = 70;
+  const startAngle = -220 + 90; // SVG rotated -220
+  for (let i = 0; i <= 10; i++) {
+    const angle = (i / 10) * 220 + startAngle;
+    const rad = (angle * Math.PI) / 180;
+    const innerR = i % 5 === 0 ? 62 : 65;
+    const x1 = cx + r * Math.cos(rad);
+    const y1 = cy + r * Math.sin(rad);
+    const x2 = cx + innerR * Math.cos(rad);
+    const y2 = cy + innerR * Math.sin(rad);
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', x1); line.setAttribute('y1', y1);
+    line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+    line.setAttribute('stroke', i % 5 === 0 ? 'oklch(40% 0.03 240)' : 'oklch(25% 0.02 240)');
+    line.setAttribute('stroke-width', i % 5 === 0 ? '2' : '1');
+    line.setAttribute('stroke-linecap', 'round');
+    tickGroup.appendChild(line);
+  }
+}
+
+initRingTicks();
+
+// ─── Speed update ─────────────────────────────────
+function updateSpeed(kmh) {
+  const clamped = Math.min(kmh, MAX_SPEED_KMH);
+  const ratio = clamped / MAX_SPEED_KMH;
+  const dashOffset = RING_CIRCUMFERENCE * (1 - ratio);
+
+  ringFill.style.strokeDashoffset = dashOffset;
+  ringFill.style.strokeDasharray = RING_CIRCUMFERENCE;
+
+  const rounded = Math.round(kmh);
+  if (speedValEl.textContent !== String(rounded)) {
+    speedValEl.textContent = rounded;
+    speedValEl.classList.remove('flash');
+    void speedValEl.offsetWidth;
+    speedValEl.classList.add('flash');
+  }
+
+  // Color thresholds
+  speedValEl.classList.toggle('warn', kmh >= 80 && kmh < 120);
+  speedValEl.classList.toggle('danger', kmh >= 120);
+
+  // Stats
+  if (kmh > maxSpeed) {
+    maxSpeed = kmh;
+    maxLabelEl.textContent = `最高 ${Math.round(maxSpeed)}`;
+    maxSpeedEl.textContent = Math.round(maxSpeed);
+  }
+  totalSpeed += kmh;
+  speedCount++;
+  avgSpeedEl.textContent = Math.round(totalSpeed / speedCount);
+
+  // History
+  speedHistory.push(kmh);
+  if (speedHistory.length > SPEED_HISTORY_LEN) speedHistory.shift();
+  updateSparkline();
+}
+
+// ─── Sparkline ────────────────────────────────────
+function updateSparkline() {
+  if (speedHistory.length < 2) return;
+  const w = 300, h = 40;
+  const max = Math.max(...speedHistory, 1);
+  const pts = speedHistory.map((v, i) => {
+    const x = (i / (SPEED_HISTORY_LEN - 1)) * w;
+    const y = h - (v / max) * (h - 4);
+    return `${x},${y}`;
+  });
+  const pathD = 'M' + pts.join(' L');
+  sparkLine.setAttribute('d', pathD);
+  sparkFill.setAttribute('d', `${pathD} L${w},${h} L0,${h} Z`);
+}
+
+// ─── Heading ──────────────────────────────────────
+const DIRECTIONS = [
+  'N', 'NNE', 'NE', 'ENE',
+  'E', 'ESE', 'SE', 'SSE',
+  'S', 'SSW', 'SW', 'WSW',
+  'W', 'WNW', 'NW', 'NNW'
+];
+const DIR_ZH = {
+  N:'正北', NNE:'北偏北东', NE:'东北', ENE:'东偏北东',
+  E:'正东', ESE:'东偏南东', SE:'东南', SSE:'南偏南东',
+  S:'正南', SSW:'南偏南西', SW:'西南', WSW:'西偏南西',
+  W:'正西', WNW:'西偏北西', NW:'西北', NNW:'北偏北西'
+};
+
+function getCardinal(deg) {
+  const idx = Math.round(deg / 22.5) % 16;
+  return DIRECTIONS[idx];
+}
+
+function updateHeading(deg) {
+  currentHeading = deg;
+  const card = getCardinal(deg);
+  headingValEl.textContent = `${Math.round(deg)} °`;
+  headingDirEl.textContent = DIR_ZH[card] || card;
+  bearingFill.style.width = (deg / 360 * 100) + '%';
+  // Rotate compass so north always points up (needle fixed, disc rotates)
+  compassDisc.style.transform = `rotate(${-deg}deg)`;
+}
+
+// ─── GPS ──────────────────────────────────────────
+function haversineDistance(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function onGPSSuccess(pos) {
+  permBanner.classList.add('hidden');
+  statusDot.className = 'status-dot active';
+
+  const { latitude, longitude, speed, accuracy, altitude, heading } = pos.coords;
+
+  // Speed: prefer GPS speed, fallback to calc
+  let kmh = 0;
+  if (speed !== null && speed >= 0) {
+    kmh = speed * 3.6;
+  } else if (lastLat !== null) {
+    const dt = (pos.timestamp - (window._lastTimestamp || pos.timestamp)) / 1000;
+    if (dt > 0) {
+      const dist = haversineDistance(lastLat, lastLng, latitude, longitude);
+      kmh = (dist / dt) * 3.6;
+    }
+  }
+  window._lastTimestamp = pos.timestamp;
+
+  // Distance
+  if (lastLat !== null) {
+    totalDist += haversineDistance(lastLat, lastLng, latitude, longitude);
+    distValEl.textContent = totalDist < 1000
+      ? Math.round(totalDist)
+      : (totalDist / 1000).toFixed(2) + 'k';
+  }
+  lastLat = latitude; lastLng = longitude;
+
+  updateSpeed(kmh);
+
+  // GPS heading (use when moving, >3 km/h)
+  if (heading !== null && !isNaN(heading) && kmh > 3) {
+    gpsHeading = heading;
+    if (!compassPermGranted) updateHeading(heading);
+  }
+
+  // Accuracy
+  if (accuracy !== null) {
+    accuracyValEl.textContent = Math.round(accuracy);
+    if (accuracy <= 10) {
+      accuracyDot.className = 'accuracy-dot good';
+      accuracyText.textContent = '精确';
+    } else if (accuracy <= 30) {
+      accuracyDot.className = 'accuracy-dot fair';
+      accuracyText.textContent = '一般';
+    } else {
+      accuracyDot.className = 'accuracy-dot poor';
+      accuracyText.textContent = '较差';
+    }
+  }
+
+  // Altitude
+  if (altitude !== null) altValEl.textContent = Math.round(altitude);
+}
+
+function onGPSError(err) {
+  statusDot.className = 'status-dot error';
+  let msg = '定位失败';
+  switch (err.code) {
+    case 1: msg = '位置权限被拒绝'; break;
+    case 2: msg = '无法获取位置'; break;
+    case 3: msg = '定位超时'; break;
+  }
+  permError.textContent = msg;
+  permError.style.display = 'block';
+  permBanner.classList.remove('hidden');
+}
+
+function startGPS() {
+  if (!navigator.geolocation) {
+    permError.textContent = '此设备不支持 GPS';
+    permError.style.display = 'block';
+    return;
+  }
+  watchId = navigator.geolocation.watchPosition(onGPSSuccess, onGPSError, {
+    enableHighAccuracy: true,
+    maximumAge: 500,
+    timeout: 10000
+  });
+}
+
+// ─── Device Orientation (compass) ─────────────────
+function startDeviceOrientation() {
+  // iOS 13+ requires permission
+  if (typeof DeviceOrientationEvent !== 'undefined' &&
+      typeof DeviceOrientationEvent.requestPermission === 'function') {
+    DeviceOrientationEvent.requestPermission()
+      .then(state => {
+        if (state === 'granted') {
+          compassPermGranted = true;
+          window.addEventListener('deviceorientationabsolute', onOrientation, true);
+          window.addEventListener('deviceorientation', onOrientationFallback, true);
+        }
+      })
+      .catch(() => {});
+  } else {
+    // Android / non-iOS
+    window.addEventListener('deviceorientationabsolute', onOrientation, true);
+    window.addEventListener('deviceorientation', onOrientationFallback, true);
+  }
+}
+
+let orientationAbsoluteReceived = false;
+
+function onOrientation(evt) {
+  if (evt.absolute && evt.alpha !== null) {
+    orientationAbsoluteReceived = true;
+    compassPermGranted = true;
+    // alpha: compass heading from North (0 = North, clockwise)
+    let heading = 360 - evt.alpha; // convert to bearing
+    if (heading >= 360) heading -= 360;
+    deviceOrientationHeading = heading;
+    updateHeading(heading);
+  }
+}
+
+function onOrientationFallback(evt) {
+  if (orientationAbsoluteReceived) return;
+  if (evt.webkitCompassHeading !== undefined && evt.webkitCompassHeading !== null) {
+    compassPermGranted = true;
+    deviceOrientationHeading = evt.webkitCompassHeading;
+    updateHeading(evt.webkitCompassHeading);
+  }
+}
+
+// ─── Start ────────────────────────────────────────
+startBtn.addEventListener('click', () => {
+  startBtn.textContent = '定位中…';
+  startBtn.disabled = true;
+  startGPS();
+  startDeviceOrientation();
+});
+
+// Keep screen on (if supported)
+let wakeLock = null;
+async function requestWakeLock() {
+  if ('wakeLock' in navigator) {
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+    } catch {}
+  }
+}
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible') await requestWakeLock();
+});
+requestWakeLock();
+
+// Register service worker for PWA
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
+</script>
+</body>
+</html>
